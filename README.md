@@ -33,12 +33,20 @@ solution (they conflict), which a validation enforces. Custom table names must e
 resource group is passed by id and parsed; identities (system- and/or user-assigned) are supported.
 (This module supersedes the separate `log-analytics-solution` module, which is archived.)
 
+Public network access for ingestion and for queries is set per workspace with
+`internet_ingestion_access_type` and `internet_query_access_type`: `Enabled` (the default),
+`Disabled`, or `SecuredByPerimeter` (access governed by an Azure Network Security Perimeter). Every
+resource takes optional timeouts: `timeouts` on a workspace, a solution or a custom table (create,
+read, update, delete), and `sentinel_timeouts` on a workspace for its Sentinel onboarding (create,
+read, delete). A key left unset keeps the provider's default. Every argument and block of the four
+resources is exposed.
+
 ## Usage
 
 ```hcl
 module "log_analytics" {
   source  = "libre-devops/log-analytics-workspace/azurerm"
-  version = "~> 4.0"
+  version = "~> 5.0"
 
   resource_group_id = module.rg.ids["rg-ldo-uks-prd-001"]
   location          = "uksouth"
@@ -71,6 +79,31 @@ module "log_analytics" {
 - [`examples/minimal`](./examples/minimal) - a single workspace with defaults.
 - [`examples/complete`](./examples/complete) - a workspace with a system-assigned identity, a solution,
   a custom log table, and Sentinel onboarding.
+
+## Upgrading from 4.x
+
+Version 5 of this module requires azurerm `>= 5.0.0, < 6.0.0`. A caller must change:
+
+| 4.x input (in `log_analytics_workspaces`) | 5.x input | Change |
+|-------------------------------------------|-----------|--------|
+| `internet_ingestion_enabled` (bool) | `internet_ingestion_access_type` (string) | `true` becomes `"Enabled"`, `false` becomes `"Disabled"` |
+| `internet_query_enabled` (bool) | `internet_query_access_type` (string) | `true` becomes `"Enabled"`, `false` becomes `"Disabled"` |
+
+azurerm 5 removed the two booleans in favour of the access types, which also accept
+`SecuredByPerimeter`. Terraform would normally drop an object key the type does not declare without
+an error, so an old `internet_ingestion_enabled = false` left in place would quietly fall back to
+`Enabled` and reopen public access. The module therefore still declares both old keys, only to fail
+the plan with a message naming the new inputs when either is set. The timeout inputs are new and
+optional.
+
+The module's validation now matches azurerm's: `sku` no longer accepts `Free`, and
+`retention_in_days` must be 30 to 730. azurerm rejected both already, so no working 4.x call is
+affected.
+
+azurerm 5 also registers no resource providers by default. The subscription needs
+`Microsoft.OperationalInsights` registered (workspaces and custom tables), plus
+`Microsoft.OperationsManagement` for solutions and `Microsoft.SecurityInsights` for Sentinel; list
+them in the provider's `resource_providers_to_register`, as the examples do.
 
 ## Developing
 
@@ -113,15 +146,15 @@ The Requirements, Providers, Inputs, Outputs, and Resources below are generated 
 ## Requirements
 
 | Name | Version |
-|------|---------|
+| ---- | ------- |
 | <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.9.0, < 2.0.0 |
-| <a name="requirement_azurerm"></a> [azurerm](#requirement\_azurerm) | >= 4.0.0, < 5.0.0 |
+| <a name="requirement_azurerm"></a> [azurerm](#requirement\_azurerm) | >= 5.0.0, < 6.0.0 |
 
 ## Providers
 
 | Name | Version |
-|------|---------|
-| <a name="provider_azurerm"></a> [azurerm](#provider\_azurerm) | >= 4.0.0, < 5.0.0 |
+| ---- | ------- |
+| <a name="provider_azurerm"></a> [azurerm](#provider\_azurerm) | >= 5.0.0, < 6.0.0 |
 
 ## Modules
 
@@ -130,7 +163,7 @@ No modules.
 ## Resources
 
 | Name | Type |
-|------|------|
+| ---- | ---- |
 | [azurerm_log_analytics_solution.this](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/log_analytics_solution) | resource |
 | [azurerm_log_analytics_workspace.this](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/log_analytics_workspace) | resource |
 | [azurerm_log_analytics_workspace_table_custom_log.this](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/log_analytics_workspace_table_custom_log) | resource |
@@ -139,16 +172,16 @@ No modules.
 ## Inputs
 
 | Name | Description | Type | Default | Required |
-|------|-------------|------|---------|:--------:|
+| ---- | ----------- | ---- | ------- | :------: |
 | <a name="input_location"></a> [location](#input\_location) | Azure region for the workspaces and their solutions. | `string` | n/a | yes |
-| <a name="input_log_analytics_workspaces"></a> [log\_analytics\_workspaces](#input\_log\_analytics\_workspaces) | Log Analytics workspaces to create, keyed by workspace name. Each workspace may also declare<br/>solutions, custom log tables, and whether to onboard to Microsoft Sentinel.<br/><br/>Sentinel: set onboard\_to\_sentinel = true to enable Sentinel via the onboarding resource. A workspace<br/>onboarded that way must NOT also list a SecurityInsights or SecurityInsightsFree solution (they<br/>conflict); use one path or the other.<br/><br/>Custom table names must end in \_CL, and each custom table needs at least one column. | <pre>map(object({<br/>    sku                                     = optional(string, "PerGB2018")<br/>    retention_in_days                       = optional(number, 90)<br/>    daily_quota_gb                          = optional(number)<br/>    allow_resource_only_permissions         = optional(bool, true)<br/>    local_authentication_enabled            = optional(bool, true)<br/>    cmk_for_query_forced                    = optional(bool)<br/>    reservation_capacity_in_gb_per_day      = optional(number)<br/>    internet_ingestion_enabled              = optional(bool, true)<br/>    internet_query_enabled                  = optional(bool, true)<br/>    data_collection_rule_id                 = optional(string)<br/>    immediate_data_purge_on_30_days_enabled = optional(bool)<br/><br/>    identity = optional(object({<br/>      type         = string<br/>      identity_ids = optional(list(string), [])<br/>    }))<br/><br/>    onboard_to_sentinel                   = optional(bool, false)<br/>    sentinel_customer_managed_key_enabled = optional(bool, false)<br/><br/>    solutions = optional(list(object({<br/>      solution_name  = string<br/>      publisher      = string<br/>      product        = string<br/>      promotion_code = optional(string, "")<br/>    })), [])<br/><br/>    custom_tables = optional(list(object({<br/>      name                    = string<br/>      description             = optional(string)<br/>      display_name            = optional(string)<br/>      plan                    = optional(string)<br/>      retention_in_days       = optional(number)<br/>      total_retention_in_days = optional(number)<br/>      columns = list(object({<br/>        name         = string<br/>        type         = string<br/>        description  = optional(string)<br/>        display_name = optional(string)<br/>      }))<br/>    })), [])<br/>  }))</pre> | `{}` | no |
+| <a name="input_log_analytics_workspaces"></a> [log\_analytics\_workspaces](#input\_log\_analytics\_workspaces) | Log Analytics workspaces to create, keyed by workspace name. Each workspace may also declare<br/>solutions, custom log tables, and whether to onboard to Microsoft Sentinel.<br/><br/>Sentinel: set onboard\_to\_sentinel = true to enable Sentinel via the onboarding resource. A workspace<br/>onboarded that way must NOT also list a SecurityInsights or SecurityInsightsFree solution (they<br/>conflict); use one path or the other.<br/><br/>Custom table names must end in \_CL, and each custom table needs at least one column.<br/><br/>Public network access: internet\_ingestion\_access\_type and internet\_query\_access\_type take Enabled<br/>(the default), Disabled, or SecuredByPerimeter (access governed by a Network Security Perimeter).<br/><br/>Timeouts: timeouts (on the workspace, each solution and each custom table) takes optional create,<br/>read, update and delete durations, and sentinel\_timeouts (on the Sentinel onboarding) takes<br/>create, read and delete, for example "30m". Any left unset keep the provider default. | <pre>map(object({<br/>    sku                                = optional(string, "PerGB2018")<br/>    retention_in_days                  = optional(number, 90)<br/>    daily_quota_gb                     = optional(number)<br/>    allow_resource_only_permissions    = optional(bool, true)<br/>    local_authentication_enabled       = optional(bool, true)<br/>    cmk_for_query_forced               = optional(bool)<br/>    reservation_capacity_in_gb_per_day = optional(number)<br/>    internet_ingestion_access_type     = optional(string, "Enabled")<br/>    internet_query_access_type         = optional(string, "Enabled")<br/>    # Renamed in 5.0.0. Kept only so that a 4.x value fails loudly: Terraform drops undeclared keys<br/>    # without a word, which would silently turn public access back on.<br/>    internet_ingestion_enabled              = optional(bool)<br/>    internet_query_enabled                  = optional(bool)<br/>    data_collection_rule_id                 = optional(string)<br/>    immediate_data_purge_on_30_days_enabled = optional(bool)<br/><br/>    identity = optional(object({<br/>      type         = string<br/>      identity_ids = optional(list(string), [])<br/>    }))<br/><br/>    timeouts = optional(object({<br/>      create = optional(string)<br/>      read   = optional(string)<br/>      update = optional(string)<br/>      delete = optional(string)<br/>    }), {})<br/><br/>    onboard_to_sentinel                   = optional(bool, false)<br/>    sentinel_customer_managed_key_enabled = optional(bool, false)<br/>    sentinel_timeouts = optional(object({<br/>      create = optional(string)<br/>      read   = optional(string)<br/>      delete = optional(string)<br/>    }), {})<br/><br/>    solutions = optional(list(object({<br/>      solution_name  = string<br/>      publisher      = string<br/>      product        = string<br/>      promotion_code = optional(string, "")<br/>      timeouts = optional(object({<br/>        create = optional(string)<br/>        read   = optional(string)<br/>        update = optional(string)<br/>        delete = optional(string)<br/>      }), {})<br/>    })), [])<br/><br/>    custom_tables = optional(list(object({<br/>      name                    = string<br/>      description             = optional(string)<br/>      display_name            = optional(string)<br/>      plan                    = optional(string)<br/>      retention_in_days       = optional(number)<br/>      total_retention_in_days = optional(number)<br/>      columns = list(object({<br/>        name         = string<br/>        type         = string<br/>        description  = optional(string)<br/>        display_name = optional(string)<br/>      }))<br/>      timeouts = optional(object({<br/>        create = optional(string)<br/>        read   = optional(string)<br/>        update = optional(string)<br/>        delete = optional(string)<br/>      }), {})<br/>    })), [])<br/>  }))</pre> | `{}` | no |
 | <a name="input_resource_group_id"></a> [resource\_group\_id](#input\_resource\_group\_id) | Resource id of the resource group to create the workspaces in. The name and subscription are parsed from it (pass the rg module's ids output). | `string` | n/a | yes |
 | <a name="input_tags"></a> [tags](#input\_tags) | Tags to apply to the workspaces and solutions. | `map(string)` | `{}` | no |
 
 ## Outputs
 
 | Name | Description |
-|------|-------------|
+| ---- | ----------- |
 | <a name="output_custom_table_ids"></a> [custom\_table\_ids](#output\_custom\_table\_ids) | Map of "<workspace>\|<table>" to the custom log table id. |
 | <a name="output_identity_principal_ids"></a> [identity\_principal\_ids](#output\_identity\_principal\_ids) | Map of workspace name to its system-assigned identity principal id (only for workspaces with an identity). |
 | <a name="output_primary_shared_keys"></a> [primary\_shared\_keys](#output\_primary\_shared\_keys) | Map of workspace name to its primary shared key. |

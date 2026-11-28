@@ -13,17 +13,28 @@ variable "log_analytics_workspaces" {
     conflict); use one path or the other.
 
     Custom table names must end in _CL, and each custom table needs at least one column.
+
+    Public network access: internet_ingestion_access_type and internet_query_access_type take Enabled
+    (the default), Disabled, or SecuredByPerimeter (access governed by a Network Security Perimeter).
+
+    Timeouts: timeouts (on the workspace, each solution and each custom table) takes optional create,
+    read, update and delete durations, and sentinel_timeouts (on the Sentinel onboarding) takes
+    create, read and delete, for example "30m". Any left unset keep the provider default.
   EOT
   type = map(object({
-    sku                                     = optional(string, "PerGB2018")
-    retention_in_days                       = optional(number, 90)
-    daily_quota_gb                          = optional(number)
-    allow_resource_only_permissions         = optional(bool, true)
-    local_authentication_enabled            = optional(bool, true)
-    cmk_for_query_forced                    = optional(bool)
-    reservation_capacity_in_gb_per_day      = optional(number)
-    internet_ingestion_enabled              = optional(bool, true)
-    internet_query_enabled                  = optional(bool, true)
+    sku                                = optional(string, "PerGB2018")
+    retention_in_days                  = optional(number, 90)
+    daily_quota_gb                     = optional(number)
+    allow_resource_only_permissions    = optional(bool, true)
+    local_authentication_enabled       = optional(bool, true)
+    cmk_for_query_forced               = optional(bool)
+    reservation_capacity_in_gb_per_day = optional(number)
+    internet_ingestion_access_type     = optional(string, "Enabled")
+    internet_query_access_type         = optional(string, "Enabled")
+    # Renamed in 5.0.0. Kept only so that a 4.x value fails loudly: Terraform drops undeclared keys
+    # without a word, which would silently turn public access back on.
+    internet_ingestion_enabled              = optional(bool)
+    internet_query_enabled                  = optional(bool)
     data_collection_rule_id                 = optional(string)
     immediate_data_purge_on_30_days_enabled = optional(bool)
 
@@ -32,14 +43,32 @@ variable "log_analytics_workspaces" {
       identity_ids = optional(list(string), [])
     }))
 
+    timeouts = optional(object({
+      create = optional(string)
+      read   = optional(string)
+      update = optional(string)
+      delete = optional(string)
+    }), {})
+
     onboard_to_sentinel                   = optional(bool, false)
     sentinel_customer_managed_key_enabled = optional(bool, false)
+    sentinel_timeouts = optional(object({
+      create = optional(string)
+      read   = optional(string)
+      delete = optional(string)
+    }), {})
 
     solutions = optional(list(object({
       solution_name  = string
       publisher      = string
       product        = string
       promotion_code = optional(string, "")
+      timeouts = optional(object({
+        create = optional(string)
+        read   = optional(string)
+        update = optional(string)
+        delete = optional(string)
+      }), {})
     })), [])
 
     custom_tables = optional(list(object({
@@ -55,20 +84,26 @@ variable "log_analytics_workspaces" {
         description  = optional(string)
         display_name = optional(string)
       }))
+      timeouts = optional(object({
+        create = optional(string)
+        read   = optional(string)
+        update = optional(string)
+        delete = optional(string)
+      }), {})
     })), [])
   }))
   default = {}
 
   validation {
-    condition     = alltrue([for ws in values(var.log_analytics_workspaces) : contains(["Free", "PerNode", "Premium", "Standard", "Standalone", "Unlimited", "CapacityReservation", "PerGB2018", "LACluster"], ws.sku)])
-    error_message = "Each workspace sku must be a valid Log Analytics SKU (PerGB2018 is the modern default; CapacityReservation, Free, Standalone, etc.)."
+    condition     = alltrue([for ws in values(var.log_analytics_workspaces) : contains(["PerNode", "Premium", "Standard", "Standalone", "Unlimited", "CapacityReservation", "PerGB2018", "LACluster"], ws.sku)])
+    error_message = "Each workspace sku must be one azurerm accepts: PerGB2018 (the default), CapacityReservation, LACluster, PerNode, Standalone, Unlimited, or Premium and Standard for existing workspaces only."
   }
 
   validation {
     # Default is 90 days (a sensible security baseline; the module raises it above Azure's 30). Azure
     # accepts 7 to 730 days. Trivy has no Log Analytics checks, so this guard lives in the module.
-    condition     = alltrue([for ws in values(var.log_analytics_workspaces) : ws.retention_in_days >= 7 && ws.retention_in_days <= 730])
-    error_message = "Each workspace retention_in_days must be between 7 and 730."
+    condition     = alltrue([for ws in values(var.log_analytics_workspaces) : ws.retention_in_days >= 30 && ws.retention_in_days <= 730])
+    error_message = "Each workspace retention_in_days must be between 30 and 730."
   }
 
   validation {
@@ -78,8 +113,22 @@ variable "log_analytics_workspaces" {
 
   validation {
     condition = alltrue([
+      for ws in values(var.log_analytics_workspaces) : alltrue([
+        for t in [ws.internet_ingestion_access_type, ws.internet_query_access_type] : contains(["Enabled", "Disabled", "SecuredByPerimeter"], t)
+      ])
+    ])
+    error_message = "Each workspace internet_ingestion_access_type and internet_query_access_type must be Enabled, Disabled, or SecuredByPerimeter."
+  }
+
+  validation {
+    condition     = alltrue([for ws in values(var.log_analytics_workspaces) : ws.internet_ingestion_enabled == null && ws.internet_query_enabled == null])
+    error_message = "internet_ingestion_enabled and internet_query_enabled were renamed in 5.0.0 (azurerm 5): use internet_ingestion_access_type and internet_query_access_type, where true is \"Enabled\" and false is \"Disabled\"."
+  }
+
+  validation {
+    condition = alltrue([
       for ws in values(var.log_analytics_workspaces) : ws.onboard_to_sentinel ? !anytrue([
-        for s in ws.solutions : contains(["SecurityInsights", "SecurityInsightsFree"], s.solution_name)
+        for s in ws.solutions : contains(local.sentinel_solution_names, s.solution_name)
       ]) : true
     ])
     error_message = "A workspace onboarded to Sentinel (onboard_to_sentinel = true) must not also declare a SecurityInsights or SecurityInsightsFree solution; onboarding and the solution are mutually exclusive."

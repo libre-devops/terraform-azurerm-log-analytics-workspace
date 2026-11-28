@@ -18,7 +18,7 @@ module "tags" {
 
 module "rg" {
   source  = "libre-devops/rg/azurerm"
-  version = "~> 4.0"
+  version = "~> 5.0"
 
   resource_groups = [{ name = local.rg_name, location = local.location, tags = module.tags.tags }]
 }
@@ -38,8 +38,8 @@ module "log_analytics" {
       retention_in_days               = 90
       daily_quota_gb                  = 5
       allow_resource_only_permissions = true
-      internet_ingestion_enabled      = true
-      internet_query_enabled          = true
+      internet_ingestion_access_type  = "Enabled"
+      internet_query_access_type      = "Enabled"
       identity                        = { type = "SystemAssigned" }
 
       onboard_to_sentinel = true

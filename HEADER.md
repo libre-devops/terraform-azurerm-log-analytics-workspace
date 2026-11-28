@@ -33,12 +33,20 @@ solution (they conflict), which a validation enforces. Custom table names must e
 resource group is passed by id and parsed; identities (system- and/or user-assigned) are supported.
 (This module supersedes the separate `log-analytics-solution` module, which is archived.)
 
+Public network access for ingestion and for queries is set per workspace with
+`internet_ingestion_access_type` and `internet_query_access_type`: `Enabled` (the default),
+`Disabled`, or `SecuredByPerimeter` (access governed by an Azure Network Security Perimeter). Every
+resource takes optional timeouts: `timeouts` on a workspace, a solution or a custom table (create,
+read, update, delete), and `sentinel_timeouts` on a workspace for its Sentinel onboarding (create,
+read, delete). A key left unset keeps the provider's default. Every argument and block of the four
+resources is exposed.
+
 ## Usage
 
 ```hcl
 module "log_analytics" {
   source  = "libre-devops/log-analytics-workspace/azurerm"
-  version = "~> 4.0"
+  version = "~> 5.0"
 
   resource_group_id = module.rg.ids["rg-ldo-uks-prd-001"]
   location          = "uksouth"
@@ -71,6 +79,31 @@ module "log_analytics" {
 - [`examples/minimal`](./examples/minimal) - a single workspace with defaults.
 - [`examples/complete`](./examples/complete) - a workspace with a system-assigned identity, a solution,
   a custom log table, and Sentinel onboarding.
+
+## Upgrading from 4.x
+
+Version 5 of this module requires azurerm `>= 5.0.0, < 6.0.0`. A caller must change:
+
+| 4.x input (in `log_analytics_workspaces`) | 5.x input | Change |
+|-------------------------------------------|-----------|--------|
+| `internet_ingestion_enabled` (bool) | `internet_ingestion_access_type` (string) | `true` becomes `"Enabled"`, `false` becomes `"Disabled"` |
+| `internet_query_enabled` (bool) | `internet_query_access_type` (string) | `true` becomes `"Enabled"`, `false` becomes `"Disabled"` |
+
+azurerm 5 removed the two booleans in favour of the access types, which also accept
+`SecuredByPerimeter`. Terraform would normally drop an object key the type does not declare without
+an error, so an old `internet_ingestion_enabled = false` left in place would quietly fall back to
+`Enabled` and reopen public access. The module therefore still declares both old keys, only to fail
+the plan with a message naming the new inputs when either is set. The timeout inputs are new and
+optional.
+
+The module's validation now matches azurerm's: `sku` no longer accepts `Free`, and
+`retention_in_days` must be 30 to 730. azurerm rejected both already, so no working 4.x call is
+affected.
+
+azurerm 5 also registers no resource providers by default. The subscription needs
+`Microsoft.OperationalInsights` registered (workspaces and custom tables), plus
+`Microsoft.OperationsManagement` for solutions and `Microsoft.SecurityInsights` for Sentinel; list
+them in the provider's `resource_providers_to_register`, as the examples do.
 
 ## Developing
 

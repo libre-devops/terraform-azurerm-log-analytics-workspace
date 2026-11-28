@@ -96,3 +96,123 @@ run "rejects_invalid_sku" {
 
   expect_failures = [var.log_analytics_workspaces]
 }
+
+# azurerm 5 replaced the internet_ingestion_enabled and internet_query_enabled booleans with the
+# internet_ingestion_access_type and internet_query_access_type strings.
+run "internet_access_types_default_to_enabled" {
+  command = plan
+
+  assert {
+    condition     = azurerm_log_analytics_workspace.this["log-ldo-uks-tst-001"].internet_ingestion_access_type == "Enabled"
+    error_message = "internet_ingestion_access_type should default to Enabled."
+  }
+
+  assert {
+    condition     = azurerm_log_analytics_workspace.this["log-ldo-uks-tst-001"].internet_query_access_type == "Enabled"
+    error_message = "internet_query_access_type should default to Enabled."
+  }
+}
+
+run "passes_internet_access_types_through" {
+  command = plan
+
+  variables {
+    log_analytics_workspaces = {
+      "log-ldo-uks-tst-006" = {
+        internet_ingestion_access_type = "Disabled"
+        internet_query_access_type     = "SecuredByPerimeter"
+      }
+    }
+  }
+
+  assert {
+    condition     = azurerm_log_analytics_workspace.this["log-ldo-uks-tst-006"].internet_ingestion_access_type == "Disabled"
+    error_message = "internet_ingestion_access_type should reach the workspace."
+  }
+
+  assert {
+    condition     = azurerm_log_analytics_workspace.this["log-ldo-uks-tst-006"].internet_query_access_type == "SecuredByPerimeter"
+    error_message = "internet_query_access_type should reach the workspace."
+  }
+}
+
+run "rejects_invalid_internet_access_type" {
+  command = plan
+
+  variables {
+    log_analytics_workspaces = {
+      "log-ldo-uks-tst-007" = { internet_query_access_type = "Private" }
+    }
+  }
+
+  expect_failures = [var.log_analytics_workspaces]
+}
+
+run "passes_timeouts_through" {
+  command = plan
+
+  variables {
+    log_analytics_workspaces = {
+      "log-ldo-uks-tst-008" = {
+        timeouts            = { create = "45m", delete = "50m" }
+        onboard_to_sentinel = true
+        sentinel_timeouts   = { create = "40m" }
+        solutions = [
+          { solution_name = "ContainerInsights", publisher = "Microsoft", product = "OMSGallery/ContainerInsights", timeouts = { update = "35m" } }
+        ]
+        custom_tables = [
+          { name = "MyApp_CL", columns = [{ name = "Message", type = "string" }], timeouts = { read = "10m" } }
+        ]
+      }
+    }
+  }
+
+  assert {
+    condition     = azurerm_log_analytics_workspace.this["log-ldo-uks-tst-008"].timeouts.create == "45m" && azurerm_log_analytics_workspace.this["log-ldo-uks-tst-008"].timeouts.delete == "50m"
+    error_message = "The workspace timeouts should reach the workspace."
+  }
+
+  assert {
+    condition     = azurerm_log_analytics_workspace.this["log-ldo-uks-tst-008"].timeouts.read == null
+    error_message = "A workspace timeout left unset should stay null, so the provider default applies."
+  }
+
+  assert {
+    condition     = azurerm_sentinel_log_analytics_workspace_onboarding.this["log-ldo-uks-tst-008"].timeouts.create == "40m"
+    error_message = "sentinel_timeouts should reach the Sentinel onboarding."
+  }
+
+  assert {
+    condition     = azurerm_log_analytics_solution.this["log-ldo-uks-tst-008|ContainerInsights"].timeouts.update == "35m"
+    error_message = "A solution's timeouts should reach the solution."
+  }
+
+  assert {
+    condition     = azurerm_log_analytics_workspace_table_custom_log.this["log-ldo-uks-tst-008|MyApp_CL"].timeouts.read == "10m"
+    error_message = "A custom table's timeouts should reach the table."
+  }
+}
+
+run "rejects_the_4x_internet_flags" {
+  command = plan
+
+  variables {
+    log_analytics_workspaces = {
+      "log-ldo-uks-tst-006" = { internet_ingestion_enabled = false }
+    }
+  }
+
+  expect_failures = [var.log_analytics_workspaces]
+}
+
+run "rejects_retention_below_30_days" {
+  command = plan
+
+  variables {
+    log_analytics_workspaces = {
+      "log-ldo-uks-tst-007" = { retention_in_days = 7 }
+    }
+  }
+
+  expect_failures = [var.log_analytics_workspaces]
+}

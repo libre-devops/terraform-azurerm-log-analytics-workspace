@@ -16,6 +16,7 @@ locals {
         publisher      = sol.publisher
         product        = sol.product
         promotion_code = sol.promotion_code
+        timeouts       = sol.timeouts
       }
     }
   ]...)
@@ -33,6 +34,7 @@ locals {
         retention_in_days       = tbl.retention_in_days
         total_retention_in_days = tbl.total_retention_in_days
         columns                 = [for cn in sort([for c in tbl.columns : c.name]) : [for c in tbl.columns : c if c.name == cn][0]]
+        timeouts                = tbl.timeouts
       }
     }
   ]...)
