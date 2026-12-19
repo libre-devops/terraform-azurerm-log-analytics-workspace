@@ -25,6 +25,11 @@ run "creates_workspace_with_secure_defaults" {
   }
 
   assert {
+    condition     = azurerm_log_analytics_workspace.this["log-ldo-uks-tst-001"].local_authentication_enabled == false
+    error_message = "Local (workspace key) authentication should be off by default."
+  }
+
+  assert {
     condition     = output.resource_group_name == "rg-ldo-uks-tst-001"
     error_message = "resource_group_name should be parsed from resource_group_id."
   }
@@ -322,4 +327,23 @@ run "rejects_unknown_identity_type" {
   }
 
   expect_failures = [var.log_analytics_workspaces]
+}
+
+run "local_authentication_can_be_turned_on" {
+  command = plan
+
+  variables {
+    log_analytics_workspaces = {
+      "log-ldo-uks-tst-001" = {
+        sku                          = "PerGB2018"
+        retention_in_days            = 30
+        local_authentication_enabled = true
+      }
+    }
+  }
+
+  assert {
+    condition     = azurerm_log_analytics_workspace.this["log-ldo-uks-tst-001"].local_authentication_enabled == true
+    error_message = "local_authentication_enabled = true should allow workspace keys again."
+  }
 }

@@ -17,6 +17,13 @@ variable "log_analytics_workspaces" {
     Public network access: internet_ingestion_access_type and internet_query_access_type take Enabled
     (the default), Disabled, or SecuredByPerimeter (access governed by a Network Security Perimeter).
 
+    Local authentication: off by default (local_authentication_enabled = false), so the workspace
+    takes only Microsoft Entra ID authenticated data and queries, and refuses its workspace keys.
+    The legacy Log Analytics agent and the HTTP Data Collector API authenticate with those keys and
+    stop working; the Azure Monitor Agent, the Logs Ingestion API, diagnostic settings and
+    Application Insights with Entra ID keep working. Set local_authentication_enabled = true to
+    allow the keys again.
+
     Identity: each workspace gets a system-assigned managed identity unless identity is set. A
     workspace in a Network Security Perimeter needs a managed identity for intra-perimeter access,
     and Azure Monitor needs one to add or update linked storage accounts. Set
@@ -33,7 +40,7 @@ variable "log_analytics_workspaces" {
     retention_in_days                  = optional(number, 90)
     daily_quota_gb                     = optional(number)
     allow_resource_only_permissions    = optional(bool, true)
-    local_authentication_enabled       = optional(bool, true)
+    local_authentication_enabled       = optional(bool, false)
     cmk_for_query_forced               = optional(bool)
     reservation_capacity_in_gb_per_day = optional(number)
     internet_ingestion_access_type     = optional(string, "Enabled")

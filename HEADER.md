@@ -33,6 +33,10 @@ solution (they conflict), which a validation enforces. Custom table names must e
 resource group is passed by id and parsed. (This module supersedes the separate
 `log-analytics-solution` module, which is archived.)
 
+**Local authentication is off** by default: a workspace takes only Microsoft Entra ID authenticated
+data and queries and refuses its workspace keys (set `local_authentication_enabled = true` to allow
+them; see the upgrade notes).
+
 Every workspace gets a **system-assigned managed identity** by default. A workspace in a Network
 Security Perimeter needs a managed identity for intra-perimeter access, and Azure Monitor needs one
 to add or update linked storage accounts for saved queries and log alerts. Set
@@ -85,6 +89,27 @@ module "log_analytics" {
 - [`examples/minimal`](./examples/minimal) - a single workspace with defaults.
 - [`examples/complete`](./examples/complete) - a workspace with a system-assigned identity, a solution,
   a custom log table, and Sentinel onboarding.
+
+## Upgrading from 5.2.0
+
+5.3.0 turns local authentication off by default (`local_authentication_enabled = false`), so a
+workspace takes only Microsoft Entra ID authenticated data and queries and refuses its workspace
+keys. Microsoft Learn,
+[Microsoft Entra authentication for Azure Monitor Logs](https://learn.microsoft.com/azure/azure-monitor/logs/azure-ad-authentication-logs):
+the legacy Log Analytics agent and the HTTP Data Collector API authenticate with the workspace key;
+opting out of local authentication ensures only telemetry authenticated with managed identities and
+Microsoft Entra ID is ingested. Its prerequisite is moving agents to the Azure Monitor Agent.
+
+| Workspace on 5.2.0 | First plan on 5.3.0 | To keep the 5.2.0 result |
+|--------------------|---------------------|--------------------------|
+| `local_authentication_enabled` unset (keys allowed) | In-place update turning local authentication off | Set `local_authentication_enabled = true` |
+| `local_authentication_enabled = false` | No change | Nothing |
+| `local_authentication_enabled = true` | No change | Nothing |
+
+Before upgrading, check what still sends with a workspace key: the Log Analytics agent (retired),
+the HTTP Data Collector API, and any tool given the `primary_shared_keys` output. The Azure Monitor
+Agent, the Logs Ingestion API (data collection rules), diagnostic settings, and Application
+Insights with Microsoft Entra ID authentication are unaffected.
 
 ## Upgrading from 5.1.1
 

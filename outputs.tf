@@ -9,7 +9,7 @@ output "identity_principal_ids" {
 }
 
 output "primary_shared_keys" {
-  description = "Map of workspace name to its primary shared key."
+  description = "Map of workspace name to its primary shared key. With local authentication off (the default), the workspace refuses this key."
   value       = { for k, w in azurerm_log_analytics_workspace.this : k => w.primary_shared_key }
   sensitive   = true
 }
@@ -20,7 +20,7 @@ output "resource_group_name" {
 }
 
 output "secondary_shared_keys" {
-  description = "Map of workspace name to its secondary shared key."
+  description = "Map of workspace name to its secondary shared key. With local authentication off (the default), the workspace refuses this key."
   value       = { for k, w in azurerm_log_analytics_workspace.this : k => w.secondary_shared_key }
   sensitive   = true
 }
