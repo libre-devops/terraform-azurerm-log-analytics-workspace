@@ -216,3 +216,110 @@ run "rejects_retention_below_30_days" {
 
   expect_failures = [var.log_analytics_workspaces]
 }
+
+# 5.2.0: every workspace gets a system-assigned identity unless the caller says otherwise. A
+# workspace in a Network Security Perimeter needs a managed identity for intra-perimeter access.
+run "identity_defaults_to_system_assigned" {
+  command = plan
+
+  assert {
+    condition     = length(azurerm_log_analytics_workspace.this["log-ldo-uks-tst-001"].identity) == 1
+    error_message = "A workspace with identity unset should get an identity block."
+  }
+
+  assert {
+    condition     = azurerm_log_analytics_workspace.this["log-ldo-uks-tst-001"].identity[0].type == "SystemAssigned"
+    error_message = "A workspace with identity unset should get a SystemAssigned identity."
+  }
+
+  assert {
+    condition     = length(azurerm_log_analytics_workspace.this["log-ldo-uks-tst-001"].identity[0].identity_ids) == 0
+    error_message = "The default SystemAssigned identity should carry no identity_ids."
+  }
+}
+
+run "identity_none_opts_out" {
+  command = plan
+
+  variables {
+    log_analytics_workspaces = {
+      "log-ldo-uks-tst-009" = { identity = { type = "None" } }
+    }
+  }
+
+  assert {
+    condition     = length(azurerm_log_analytics_workspace.this["log-ldo-uks-tst-009"].identity) == 0
+    error_message = "identity = { type = \"None\" } should leave the identity block out."
+  }
+}
+
+run "identity_system_assigned_set_explicitly_matches_the_default" {
+  command = plan
+
+  variables {
+    log_analytics_workspaces = {
+      "log-ldo-uks-tst-010" = { identity = { type = "SystemAssigned" } }
+    }
+  }
+
+  assert {
+    condition     = length(azurerm_log_analytics_workspace.this["log-ldo-uks-tst-010"].identity) == 1 && azurerm_log_analytics_workspace.this["log-ldo-uks-tst-010"].identity[0].type == "SystemAssigned"
+    error_message = "An explicit SystemAssigned identity should reach the workspace as before."
+  }
+
+  assert {
+    condition     = length(azurerm_log_analytics_workspace.this["log-ldo-uks-tst-010"].identity[0].identity_ids) == 0
+    error_message = "An explicit SystemAssigned identity should carry no identity_ids, the same as the default."
+  }
+}
+
+run "identity_user_assigned_passes_through" {
+  command = plan
+
+  variables {
+    log_analytics_workspaces = {
+      "log-ldo-uks-tst-011" = {
+        identity = {
+          type         = "UserAssigned"
+          identity_ids = ["/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-ldo-uks-tst-001/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-ldo-uks-tst-001"]
+        }
+      }
+    }
+  }
+
+  assert {
+    condition     = length(azurerm_log_analytics_workspace.this["log-ldo-uks-tst-011"].identity) == 1 && azurerm_log_analytics_workspace.this["log-ldo-uks-tst-011"].identity[0].type == "UserAssigned"
+    error_message = "A caller's UserAssigned identity should reach the workspace unchanged."
+  }
+
+  assert {
+    condition     = azurerm_log_analytics_workspace.this["log-ldo-uks-tst-011"].identity[0].identity_ids == toset(["/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-ldo-uks-tst-001/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-ldo-uks-tst-001"])
+    error_message = "A caller's identity_ids should reach the workspace unchanged."
+  }
+}
+
+# azurerm takes one identity type per workspace; the combined type fails in the provider, so the
+# module refuses it first with a clearer message.
+run "rejects_combined_identity_type" {
+  command = plan
+
+  variables {
+    log_analytics_workspaces = {
+      "log-ldo-uks-tst-012" = { identity = { type = "SystemAssigned, UserAssigned" } }
+    }
+  }
+
+  expect_failures = [var.log_analytics_workspaces]
+}
+
+run "rejects_unknown_identity_type" {
+  command = plan
+
+  variables {
+    log_analytics_workspaces = {
+      "log-ldo-uks-tst-013" = { identity = { type = "Managed" } }
+    }
+  }
+
+  expect_failures = [var.log_analytics_workspaces]
+}

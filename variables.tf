@@ -17,6 +17,13 @@ variable "log_analytics_workspaces" {
     Public network access: internet_ingestion_access_type and internet_query_access_type take Enabled
     (the default), Disabled, or SecuredByPerimeter (access governed by a Network Security Perimeter).
 
+    Identity: each workspace gets a system-assigned managed identity unless identity is set. A
+    workspace in a Network Security Perimeter needs a managed identity for intra-perimeter access,
+    and Azure Monitor needs one to add or update linked storage accounts. Set
+    identity = { type = "UserAssigned", identity_ids = [...] } for user-assigned identities, or
+    identity = { type = "None" } for none. azurerm takes one type per workspace, so
+    "SystemAssigned, UserAssigned" is refused.
+
     Timeouts: timeouts (on the workspace, each solution and each custom table) takes optional create,
     read, update and delete durations, and sentinel_timeouts (on the Sentinel onboarding) takes
     create, read and delete, for example "30m". Any left unset keep the provider default.
@@ -38,6 +45,7 @@ variable "log_analytics_workspaces" {
     data_collection_rule_id                 = optional(string)
     immediate_data_purge_on_30_days_enabled = optional(bool)
 
+    # Identity. Unset means SystemAssigned; type "None" means no identity.
     identity = optional(object({
       type         = string
       identity_ids = optional(list(string), [])
@@ -107,8 +115,10 @@ variable "log_analytics_workspaces" {
   }
 
   validation {
-    condition     = alltrue([for ws in values(var.log_analytics_workspaces) : ws.identity == null ? true : contains(["SystemAssigned", "UserAssigned", "SystemAssigned, UserAssigned"], ws.identity.type)])
-    error_message = "identity.type must be SystemAssigned, UserAssigned, or \"SystemAssigned, UserAssigned\"."
+    # azurerm's workspace identity takes SystemAssigned or UserAssigned, never both; None is the
+    # module's opt-out and leaves the identity block out.
+    condition     = alltrue([for ws in values(var.log_analytics_workspaces) : ws.identity == null ? true : contains(["None", "SystemAssigned", "UserAssigned"], ws.identity.type)])
+    error_message = "identity.type must be None, SystemAssigned or UserAssigned (leave identity unset for SystemAssigned). azurerm does not accept \"SystemAssigned, UserAssigned\" on a workspace."
   }
 
   validation {

@@ -39,6 +39,17 @@ locals {
     }
   ]...)
 
+  # System-assigned unless the caller says otherwise: identity = { type = "None" } opts out. A
+  # workspace in a Network Security Perimeter needs a managed identity for intra-perimeter access.
+  # The default has the same shape as a caller's identity = { type = "SystemAssigned" }, so the two
+  # plan the same.
+  identity_blocks = {
+    for ws_name, ws in var.log_analytics_workspaces : ws_name => (
+      ws.identity == null ? { type = "SystemAssigned", identity_ids = tolist([]) } :
+      ws.identity.type == "None" ? null : ws.identity
+    )
+  }
+
   # Workspaces that should be onboarded to Microsoft Sentinel via the onboarding resource.
   sentinel_workspaces = {
     for ws_name, ws in var.log_analytics_workspaces : ws_name => ws if ws.onboard_to_sentinel

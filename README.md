@@ -30,8 +30,15 @@ per-workspace **solutions**, **custom log tables** (columns sorted for a stable 
 Sentinel onboarding**. Sentinel is enabled through `azurerm_sentinel_log_analytics_workspace_onboarding`;
 a workspace onboarded that way must not also declare a `SecurityInsights`/`SecurityInsightsFree`
 solution (they conflict), which a validation enforces. Custom table names must end in `_CL`. The
-resource group is passed by id and parsed; identities (system- and/or user-assigned) are supported.
-(This module supersedes the separate `log-analytics-solution` module, which is archived.)
+resource group is passed by id and parsed. (This module supersedes the separate
+`log-analytics-solution` module, which is archived.)
+
+Every workspace gets a **system-assigned managed identity** by default. A workspace in a Network
+Security Perimeter needs a managed identity for intra-perimeter access, and Azure Monitor needs one
+to add or update linked storage accounts for saved queries and log alerts. Set
+`identity = { type = "UserAssigned", identity_ids = [...] }` for user-assigned identities instead,
+or `identity = { type = "None" }` for none. azurerm takes one identity type per workspace, so
+`"SystemAssigned, UserAssigned"` is refused. The module assigns the identity no roles.
 
 Public network access for ingestion and for queries is set per workspace with
 `internet_ingestion_access_type` and `internet_query_access_type`: `Enabled` (the default),
@@ -57,7 +64,6 @@ module "log_analytics" {
       sku                 = "PerGB2018"
       retention_in_days   = 90
       onboard_to_sentinel = true
-      identity            = { type = "SystemAssigned" }
 
       solutions = [
         { solution_name = "ContainerInsights", publisher = "Microsoft", product = "OMSGallery/ContainerInsights" }
@@ -79,6 +85,25 @@ module "log_analytics" {
 - [`examples/minimal`](./examples/minimal) - a single workspace with defaults.
 - [`examples/complete`](./examples/complete) - a workspace with a system-assigned identity, a solution,
   a custom log table, and Sentinel onboarding.
+
+## Upgrading from 5.1.1
+
+5.2.0 gives every workspace a system-assigned managed identity unless `identity` is set. Microsoft
+Learn's network security perimeter guidance says resources need a managed identity for perimeter
+access, and only requests authenticated with a managed identity are allowed within a perimeter;
+5.1.1 created workspaces with none.
+
+| Workspace on 5.1.1 | First plan on 5.2.0 | To keep the 5.1.1 result |
+|--------------------|---------------------|--------------------------|
+| `identity` unset (no identity) | In-place update adding a system-assigned identity | Set `identity = { type = "None" }` |
+| `identity = { type = "SystemAssigned" }` | No change | Nothing |
+| `identity = { type = "UserAssigned", identity_ids = [...] }` | No change | Nothing |
+
+azurerm changes a workspace's identity in place: the workspace is not replaced, and its data,
+resource id and workspace (customer) id stay the same. The new identity is granted no roles.
+
+`identity.type` now accepts `None`, and no longer accepts `"SystemAssigned, UserAssigned"`.
+azurerm 5 already refuses that value on a workspace, so no working 5.1.1 call is affected.
 
 ## Upgrading from 4.x
 
@@ -175,7 +200,7 @@ No modules.
 | Name | Description | Type | Default | Required |
 | ---- | ----------- | ---- | ------- | :------: |
 | <a name="input_location"></a> [location](#input\_location) | Azure region for the workspaces and their solutions. | `string` | n/a | yes |
-| <a name="input_log_analytics_workspaces"></a> [log\_analytics\_workspaces](#input\_log\_analytics\_workspaces) | Log Analytics workspaces to create, keyed by workspace name. Each workspace may also declare<br/>solutions, custom log tables, and whether to onboard to Microsoft Sentinel.<br/><br/>Sentinel: set onboard\_to\_sentinel = true to enable Sentinel via the onboarding resource. A workspace<br/>onboarded that way must NOT also list a SecurityInsights or SecurityInsightsFree solution (they<br/>conflict); use one path or the other.<br/><br/>Custom table names must end in \_CL, and each custom table needs at least one column.<br/><br/>Public network access: internet\_ingestion\_access\_type and internet\_query\_access\_type take Enabled<br/>(the default), Disabled, or SecuredByPerimeter (access governed by a Network Security Perimeter).<br/><br/>Timeouts: timeouts (on the workspace, each solution and each custom table) takes optional create,<br/>read, update and delete durations, and sentinel\_timeouts (on the Sentinel onboarding) takes<br/>create, read and delete, for example "30m". Any left unset keep the provider default. | <pre>map(object({<br/>    sku                                = optional(string, "PerGB2018")<br/>    retention_in_days                  = optional(number, 90)<br/>    daily_quota_gb                     = optional(number)<br/>    allow_resource_only_permissions    = optional(bool, true)<br/>    local_authentication_enabled       = optional(bool, true)<br/>    cmk_for_query_forced               = optional(bool)<br/>    reservation_capacity_in_gb_per_day = optional(number)<br/>    internet_ingestion_access_type     = optional(string, "Enabled")<br/>    internet_query_access_type         = optional(string, "Enabled")<br/>    # Renamed in 5.0.0. Kept only so that a 4.x value fails loudly: Terraform drops undeclared keys<br/>    # without a word, which would silently turn public access back on.<br/>    internet_ingestion_enabled              = optional(bool)<br/>    internet_query_enabled                  = optional(bool)<br/>    data_collection_rule_id                 = optional(string)<br/>    immediate_data_purge_on_30_days_enabled = optional(bool)<br/><br/>    identity = optional(object({<br/>      type         = string<br/>      identity_ids = optional(list(string), [])<br/>    }))<br/><br/>    timeouts = optional(object({<br/>      create = optional(string)<br/>      read   = optional(string)<br/>      update = optional(string)<br/>      delete = optional(string)<br/>    }), {})<br/><br/>    onboard_to_sentinel                   = optional(bool, false)<br/>    sentinel_customer_managed_key_enabled = optional(bool, false)<br/>    sentinel_timeouts = optional(object({<br/>      create = optional(string)<br/>      read   = optional(string)<br/>      delete = optional(string)<br/>    }), {})<br/><br/>    solutions = optional(list(object({<br/>      solution_name  = string<br/>      publisher      = string<br/>      product        = string<br/>      promotion_code = optional(string, "")<br/>      timeouts = optional(object({<br/>        create = optional(string)<br/>        read   = optional(string)<br/>        update = optional(string)<br/>        delete = optional(string)<br/>      }), {})<br/>    })), [])<br/><br/>    custom_tables = optional(list(object({<br/>      name                    = string<br/>      description             = optional(string)<br/>      display_name            = optional(string)<br/>      plan                    = optional(string)<br/>      retention_in_days       = optional(number)<br/>      total_retention_in_days = optional(number)<br/>      columns = list(object({<br/>        name         = string<br/>        type         = string<br/>        description  = optional(string)<br/>        display_name = optional(string)<br/>      }))<br/>      timeouts = optional(object({<br/>        create = optional(string)<br/>        read   = optional(string)<br/>        update = optional(string)<br/>        delete = optional(string)<br/>      }), {})<br/>    })), [])<br/>  }))</pre> | `{}` | no |
+| <a name="input_log_analytics_workspaces"></a> [log\_analytics\_workspaces](#input\_log\_analytics\_workspaces) | Log Analytics workspaces to create, keyed by workspace name. Each workspace may also declare<br/>solutions, custom log tables, and whether to onboard to Microsoft Sentinel.<br/><br/>Sentinel: set onboard\_to\_sentinel = true to enable Sentinel via the onboarding resource. A workspace<br/>onboarded that way must NOT also list a SecurityInsights or SecurityInsightsFree solution (they<br/>conflict); use one path or the other.<br/><br/>Custom table names must end in \_CL, and each custom table needs at least one column.<br/><br/>Public network access: internet\_ingestion\_access\_type and internet\_query\_access\_type take Enabled<br/>(the default), Disabled, or SecuredByPerimeter (access governed by a Network Security Perimeter).<br/><br/>Identity: each workspace gets a system-assigned managed identity unless identity is set. A<br/>workspace in a Network Security Perimeter needs a managed identity for intra-perimeter access,<br/>and Azure Monitor needs one to add or update linked storage accounts. Set<br/>identity = { type = "UserAssigned", identity\_ids = [...] } for user-assigned identities, or<br/>identity = { type = "None" } for none. azurerm takes one type per workspace, so<br/>"SystemAssigned, UserAssigned" is refused.<br/><br/>Timeouts: timeouts (on the workspace, each solution and each custom table) takes optional create,<br/>read, update and delete durations, and sentinel\_timeouts (on the Sentinel onboarding) takes<br/>create, read and delete, for example "30m". Any left unset keep the provider default. | <pre>map(object({<br/>    sku                                = optional(string, "PerGB2018")<br/>    retention_in_days                  = optional(number, 90)<br/>    daily_quota_gb                     = optional(number)<br/>    allow_resource_only_permissions    = optional(bool, true)<br/>    local_authentication_enabled       = optional(bool, true)<br/>    cmk_for_query_forced               = optional(bool)<br/>    reservation_capacity_in_gb_per_day = optional(number)<br/>    internet_ingestion_access_type     = optional(string, "Enabled")<br/>    internet_query_access_type         = optional(string, "Enabled")<br/>    # Renamed in 5.0.0. Kept only so that a 4.x value fails loudly: Terraform drops undeclared keys<br/>    # without a word, which would silently turn public access back on.<br/>    internet_ingestion_enabled              = optional(bool)<br/>    internet_query_enabled                  = optional(bool)<br/>    data_collection_rule_id                 = optional(string)<br/>    immediate_data_purge_on_30_days_enabled = optional(bool)<br/><br/>    # Identity. Unset means SystemAssigned; type "None" means no identity.<br/>    identity = optional(object({<br/>      type         = string<br/>      identity_ids = optional(list(string), [])<br/>    }))<br/><br/>    timeouts = optional(object({<br/>      create = optional(string)<br/>      read   = optional(string)<br/>      update = optional(string)<br/>      delete = optional(string)<br/>    }), {})<br/><br/>    onboard_to_sentinel                   = optional(bool, false)<br/>    sentinel_customer_managed_key_enabled = optional(bool, false)<br/>    sentinel_timeouts = optional(object({<br/>      create = optional(string)<br/>      read   = optional(string)<br/>      delete = optional(string)<br/>    }), {})<br/><br/>    solutions = optional(list(object({<br/>      solution_name  = string<br/>      publisher      = string<br/>      product        = string<br/>      promotion_code = optional(string, "")<br/>      timeouts = optional(object({<br/>        create = optional(string)<br/>        read   = optional(string)<br/>        update = optional(string)<br/>        delete = optional(string)<br/>      }), {})<br/>    })), [])<br/><br/>    custom_tables = optional(list(object({<br/>      name                    = string<br/>      description             = optional(string)<br/>      display_name            = optional(string)<br/>      plan                    = optional(string)<br/>      retention_in_days       = optional(number)<br/>      total_retention_in_days = optional(number)<br/>      columns = list(object({<br/>        name         = string<br/>        type         = string<br/>        description  = optional(string)<br/>        display_name = optional(string)<br/>      }))<br/>      timeouts = optional(object({<br/>        create = optional(string)<br/>        read   = optional(string)<br/>        update = optional(string)<br/>        delete = optional(string)<br/>      }), {})<br/>    })), [])<br/>  }))</pre> | `{}` | no |
 | <a name="input_resource_group_id"></a> [resource\_group\_id](#input\_resource\_group\_id) | Resource id of the resource group to create the workspaces in. The name and subscription are parsed from it (pass the rg module's ids output). | `string` | n/a | yes |
 | <a name="input_tags"></a> [tags](#input\_tags) | Tags to apply to the workspaces and solutions. | `map(string)` | `{}` | no |
 
@@ -184,7 +209,7 @@ No modules.
 | Name | Description |
 | ---- | ----------- |
 | <a name="output_custom_table_ids"></a> [custom\_table\_ids](#output\_custom\_table\_ids) | Map of "<workspace>\|<table>" to the custom log table id. |
-| <a name="output_identity_principal_ids"></a> [identity\_principal\_ids](#output\_identity\_principal\_ids) | Map of workspace name to its system-assigned identity principal id (only for workspaces with an identity). |
+| <a name="output_identity_principal_ids"></a> [identity\_principal\_ids](#output\_identity\_principal\_ids) | Map of workspace name to its system-assigned identity principal id. Every workspace has one by default; a workspace with identity type None or UserAssigned has none. |
 | <a name="output_primary_shared_keys"></a> [primary\_shared\_keys](#output\_primary\_shared\_keys) | Map of workspace name to its primary shared key. |
 | <a name="output_resource_group_name"></a> [resource\_group\_name](#output\_resource\_group\_name) | Resource group name parsed from resource\_group\_id. |
 | <a name="output_secondary_shared_keys"></a> [secondary\_shared\_keys](#output\_secondary\_shared\_keys) | Map of workspace name to its secondary shared key. |

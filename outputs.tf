@@ -4,7 +4,7 @@ output "custom_table_ids" {
 }
 
 output "identity_principal_ids" {
-  description = "Map of workspace name to its system-assigned identity principal id (only for workspaces with an identity)."
+  description = "Map of workspace name to its system-assigned identity principal id. Every workspace has one by default; a workspace with identity type None or UserAssigned has none."
   value       = { for k, w in azurerm_log_analytics_workspace.this : k => try(w.identity[0].principal_id, null) }
 }
 

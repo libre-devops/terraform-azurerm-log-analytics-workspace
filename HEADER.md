@@ -30,8 +30,15 @@ per-workspace **solutions**, **custom log tables** (columns sorted for a stable 
 Sentinel onboarding**. Sentinel is enabled through `azurerm_sentinel_log_analytics_workspace_onboarding`;
 a workspace onboarded that way must not also declare a `SecurityInsights`/`SecurityInsightsFree`
 solution (they conflict), which a validation enforces. Custom table names must end in `_CL`. The
-resource group is passed by id and parsed; identities (system- and/or user-assigned) are supported.
-(This module supersedes the separate `log-analytics-solution` module, which is archived.)
+resource group is passed by id and parsed. (This module supersedes the separate
+`log-analytics-solution` module, which is archived.)
+
+Every workspace gets a **system-assigned managed identity** by default. A workspace in a Network
+Security Perimeter needs a managed identity for intra-perimeter access, and Azure Monitor needs one
+to add or update linked storage accounts for saved queries and log alerts. Set
+`identity = { type = "UserAssigned", identity_ids = [...] }` for user-assigned identities instead,
+or `identity = { type = "None" }` for none. azurerm takes one identity type per workspace, so
+`"SystemAssigned, UserAssigned"` is refused. The module assigns the identity no roles.
 
 Public network access for ingestion and for queries is set per workspace with
 `internet_ingestion_access_type` and `internet_query_access_type`: `Enabled` (the default),
@@ -57,7 +64,6 @@ module "log_analytics" {
       sku                 = "PerGB2018"
       retention_in_days   = 90
       onboard_to_sentinel = true
-      identity            = { type = "SystemAssigned" }
 
       solutions = [
         { solution_name = "ContainerInsights", publisher = "Microsoft", product = "OMSGallery/ContainerInsights" }
@@ -79,6 +85,25 @@ module "log_analytics" {
 - [`examples/minimal`](./examples/minimal) - a single workspace with defaults.
 - [`examples/complete`](./examples/complete) - a workspace with a system-assigned identity, a solution,
   a custom log table, and Sentinel onboarding.
+
+## Upgrading from 5.1.1
+
+5.2.0 gives every workspace a system-assigned managed identity unless `identity` is set. Microsoft
+Learn's network security perimeter guidance says resources need a managed identity for perimeter
+access, and only requests authenticated with a managed identity are allowed within a perimeter;
+5.1.1 created workspaces with none.
+
+| Workspace on 5.1.1 | First plan on 5.2.0 | To keep the 5.1.1 result |
+|--------------------|---------------------|--------------------------|
+| `identity` unset (no identity) | In-place update adding a system-assigned identity | Set `identity = { type = "None" }` |
+| `identity = { type = "SystemAssigned" }` | No change | Nothing |
+| `identity = { type = "UserAssigned", identity_ids = [...] }` | No change | Nothing |
+
+azurerm changes a workspace's identity in place: the workspace is not replaced, and its data,
+resource id and workspace (customer) id stay the same. The new identity is granted no roles.
+
+`identity.type` now accepts `None`, and no longer accepts `"SystemAssigned, UserAssigned"`.
+azurerm 5 already refuses that value on a workspace, so no working 5.1.1 call is affected.
 
 ## Upgrading from 4.x
 

@@ -25,8 +25,9 @@ resource "azurerm_log_analytics_workspace" "this" {
   data_collection_rule_id                 = each.value.data_collection_rule_id
   immediate_data_purge_on_30_days_enabled = each.value.immediate_data_purge_on_30_days_enabled
 
+  # System-assigned by default; identity = { type = "None" } leaves the block out (see locals.tf).
   dynamic "identity" {
-    for_each = each.value.identity != null ? [each.value.identity] : []
+    for_each = local.identity_blocks[each.key] != null ? [local.identity_blocks[each.key]] : []
 
     content {
       type         = identity.value.type
