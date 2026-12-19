@@ -90,6 +90,12 @@ module "log_analytics" {
 - [`examples/complete`](./examples/complete) - a workspace with a system-assigned identity, a solution,
   a custom log table, and Sentinel onboarding.
 
+## Upgrading from 5.3.0
+
+5.4.0 checks `identity_ids` at plan time: it is required for a `UserAssigned` identity type and not
+allowed for `None` or `SystemAssigned`. The provider or Azure refused both at apply, so no working
+5.3.0 call is affected, and no workspace changes.
+
 ## Upgrading from 5.2.0
 
 5.3.0 turns local authentication off by default (`local_authentication_enabled = false`), so a

@@ -317,6 +317,35 @@ run "rejects_combined_identity_type" {
   expect_failures = [var.log_analytics_workspaces]
 }
 
+run "rejects_user_assigned_identity_without_identity_ids" {
+  command = plan
+
+  variables {
+    log_analytics_workspaces = {
+      "log-ldo-uks-tst-014" = { identity = { type = "UserAssigned" } }
+    }
+  }
+
+  expect_failures = [var.log_analytics_workspaces]
+}
+
+run "rejects_identity_ids_with_identity_type_system_assigned" {
+  command = plan
+
+  variables {
+    log_analytics_workspaces = {
+      "log-ldo-uks-tst-015" = {
+        identity = {
+          type         = "SystemAssigned"
+          identity_ids = ["/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-ldo-uks-tst-001/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-ldo-uks-tst-001"]
+        }
+      }
+    }
+  }
+
+  expect_failures = [var.log_analytics_workspaces]
+}
+
 run "rejects_unknown_identity_type" {
   command = plan
 

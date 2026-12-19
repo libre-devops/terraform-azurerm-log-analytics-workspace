@@ -130,6 +130,15 @@ variable "log_analytics_workspaces" {
 
   validation {
     condition = alltrue([
+      for ws in values(var.log_analytics_workspaces) : ws.identity == null ? true : (
+        strcontains(try(ws.identity.type, ""), "UserAssigned") ? length(coalesce(try(ws.identity.identity_ids, null), [])) > 0 : length(coalesce(try(ws.identity.identity_ids, null), [])) == 0
+      )
+    ])
+    error_message = "identity_ids is required for a UserAssigned identity type and not allowed for None or SystemAssigned."
+  }
+
+  validation {
+    condition = alltrue([
       for ws in values(var.log_analytics_workspaces) : alltrue([
         for t in [ws.internet_ingestion_access_type, ws.internet_query_access_type] : contains(["Enabled", "Disabled", "SecuredByPerimeter"], t)
       ])
